@@ -1,0 +1,205 @@
+<script lang="ts">
+	import {
+		X,
+		FileSpreadsheet,
+		FileText,
+		Download,
+		Loader2,
+		Monitor,
+		Server,
+	} from '@lucide/svelte';
+	import toast from 'svelte-5-french-toast';
+	import Button from '$lib/components/ui/Button.svelte';
+	import type { SubcategoryWithRelations, SubcategoryFilterState } from '$lib/types/category';
+	import { exportSubcategoriesClientSideExcel, exportSubcategoriesClientSidePdf } from '$lib/utils/export-categories';
+	import { downloadSubcategoriesExportServer } from '$lib/services/subcategory.service';
+
+	interface Props {
+		open                 : boolean;
+		onclose              : () => void;
+		currentSubcategories : SubcategoryWithRelations[];
+		filters              : SubcategoryFilterState;
+	}
+
+	let {
+		open,
+		onclose,
+		currentSubcategories,
+		filters,
+	}: Props = $props();
+
+	type ExportFormat = 'excel' | 'pdf';
+	type ExportScope = 'client' | 'server';
+
+	let selectedFormat = $state<ExportFormat>( 'excel' );
+	let selectedScope = $state<ExportScope>( 'client' );
+	let isExporting = $state<boolean>( false );
+
+	const handleDownload = async (): Promise<void> => {
+		isExporting = true;
+		try {
+			if ( selectedScope === 'client' ) {
+				if ( currentSubcategories.length === 0 ) {
+					toast.error( 'No hay subcategorías visibles en pantalla para exportar' );
+					isExporting = false;
+					return;
+				}
+
+				if ( selectedFormat === 'excel' ) {
+					exportSubcategoriesClientSideExcel( currentSubcategories, `subcategorias-pantalla-${ Date.now() }.xlsx` );
+				} else {
+					exportSubcategoriesClientSidePdf( currentSubcategories, `subcategorias-pantalla-${ Date.now() }.pdf` );
+				}
+				toast.success( 'Reporte de subcategorías descargado exitosamente' );
+				onclose();
+			} else {
+				await downloadSubcategoriesExportServer( selectedFormat, {
+					query      : filters.query,
+					categoryId : filters.categoryId,
+					status     : filters.status,
+				});
+				toast.success( 'Catálogo de subcategorías del servidor descargado exitosamente' );
+				onclose();
+			}
+		} catch ( error: unknown ) {
+			const msg: string = error instanceof Error ? error.message : 'Error al exportar subcategorías';
+			toast.error( msg );
+		} finally {
+			isExporting = false;
+		}
+	};
+</script>
+
+{#if ( open )}
+	<div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fade-in">
+		<div class="relative w-full max-w-md bg-elevated border border-border rounded-3xl p-6 shadow-2xl space-y-6">
+			<!-- Header -->
+			<div class="flex items-center justify-between pb-4 border-b border-border">
+				<div class="space-y-0.5">
+					<h3 class="font-display font-bold text-lg text-gold-500">
+						Exportar Subcategorías
+					</h3>
+					<p class="text-xs text-secondary">
+						Selecciona el formato y la modalidad de descarga.
+					</p>
+				</div>
+				<button
+					type="button"
+					onclick={ onclose }
+					class="p-2 rounded-2xl bg-subtle text-secondary hover:text-primary transition-colors cursor-pointer"
+				>
+					<X class="w-4 h-4" />
+				</button>
+			</div>
+
+			<!-- 1. Formato de Archivo -->
+			<div class="space-y-2">
+				<span class="text-xs font-semibold text-secondary uppercase tracking-wider block">
+					1. Formato de Archivo
+				</span>
+				<div class="grid grid-cols-2 gap-3">
+					<button
+						type="button"
+						onclick={ () => ( selectedFormat = 'excel' ) }
+						class="flex items-center gap-3 p-3.5 rounded-2xl border text-left transition-all cursor-pointer { selectedFormat === 'excel' ? 'bg-rose-500/10 border-rose-500 text-primary' : 'bg-subtle border-border text-secondary hover:border-border-hover' }"
+					>
+						<div class="w-9 h-9 rounded-xl flex items-center justify-center { selectedFormat === 'excel' ? 'bg-rose-500 text-white' : 'bg-elevated text-secondary' }">
+							<FileSpreadsheet class="w-5 h-5" />
+						</div>
+						<div>
+							<p class="font-bold text-xs text-primary">Excel (.xlsx)</p>
+							<p class="text-[10px] text-secondary">Hoja de cálculo</p>
+						</div>
+					</button>
+
+					<button
+						type="button"
+						onclick={ () => ( selectedFormat = 'pdf' ) }
+						class="flex items-center gap-3 p-3.5 rounded-2xl border text-left transition-all cursor-pointer { selectedFormat === 'pdf' ? 'bg-rose-500/10 border-rose-500 text-primary' : 'bg-subtle border-border text-secondary hover:border-border-hover' }"
+					>
+						<div class="w-9 h-9 rounded-xl flex items-center justify-center { selectedFormat === 'pdf' ? 'bg-rose-500 text-white' : 'bg-elevated text-secondary' }">
+							<FileText class="w-5 h-5" />
+						</div>
+						<div>
+							<p class="font-bold text-xs text-primary">PDF (.pdf)</p>
+							<p class="text-[10px] text-secondary">Documento tabular</p>
+						</div>
+					</button>
+				</div>
+			</div>
+
+			<!-- 2. Modalidad de Descarga -->
+			<div class="space-y-2">
+				<span class="text-xs font-semibold text-secondary uppercase tracking-wider block">
+					2. Modalidad de Descarga
+				</span>
+				<div class="space-y-2.5">
+					<button
+						type="button"
+						onclick={ () => ( selectedScope = 'client' ) }
+						class="w-full flex items-start gap-3 p-3.5 rounded-2xl border text-left transition-all cursor-pointer { selectedScope === 'client' ? 'bg-rose-500/10 border-rose-500 text-primary' : 'bg-subtle border-border text-secondary hover:border-border-hover' }"
+					>
+						<div class="w-8 h-8 rounded-xl shrink-0 flex items-center justify-center { selectedScope === 'client' ? 'bg-rose-500 text-white' : 'bg-elevated text-secondary' }">
+							<Monitor class="w-4 h-4" />
+						</div>
+						<div class="space-y-0.5">
+							<div class="flex items-center gap-2">
+								<p class="font-bold text-xs text-primary">Vista en Pantalla</p>
+								<span class="text-[10px] px-1.5 py-0.5 rounded-md bg-rose-500/10 text-rose-500 font-semibold">
+									Por defecto
+								</span>
+							</div>
+							<p class="text-[11px] text-secondary leading-relaxed">
+								Descarga rápida generada en el navegador con las { currentSubcategories.length } subcategorías visibles.
+							</p>
+						</div>
+					</button>
+
+					<button
+						type="button"
+						onclick={ () => ( selectedScope = 'server' ) }
+						class="w-full flex items-start gap-3 p-3.5 rounded-2xl border text-left transition-all cursor-pointer { selectedScope === 'server' ? 'bg-rose-500/10 border-rose-500 text-primary' : 'bg-subtle border-border text-secondary hover:border-border-hover' }"
+					>
+						<div class="w-8 h-8 rounded-xl shrink-0 flex items-center justify-center { selectedScope === 'server' ? 'bg-rose-500 text-white' : 'bg-elevated text-secondary' }">
+							<Server class="w-4 h-4" />
+						</div>
+						<div class="space-y-0.5">
+							<p class="font-bold text-xs text-primary">Catálogo Completo (Servidor)</p>
+							<p class="text-[11px] text-secondary leading-relaxed">
+								Procesa en el servidor todas las subcategorías según los filtros de búsqueda, categoría padre y estado.
+							</p>
+						</div>
+					</button>
+				</div>
+			</div>
+
+			<!-- Actions -->
+			<div class="flex items-center justify-end gap-3 pt-3 border-t border-border">
+				<Button
+					variant="ghost"
+					size="sm"
+					onclick={ onclose }
+					disabled={ isExporting }
+				>
+					Cancelar
+				</Button>
+
+				<Button
+					variant="primary"
+					size="md"
+					onclick={ handleDownload }
+					disabled={ isExporting }
+					class="gap-2 shadow-lg shadow-rose-500/20"
+				>
+					{#if ( isExporting )}
+						<Loader2 class="w-4 h-4 animate-spin" />
+						<span>Generando...</span>
+					{:else}
+						<Download class="w-4 h-4" />
+						<span>Descargar Archivo</span>
+					{/if}
+				</Button>
+			</div>
+		</div>
+	</div>
+{/if}
